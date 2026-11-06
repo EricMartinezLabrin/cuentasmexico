@@ -6192,45 +6192,15 @@ def _generate_campaign_ai_content(campaign, from_scratch=False):
 def _generate_campaign_image(campaign):
     image_generation_response = {'status': 'not_requested', 'provider': '', 'model': '', 'message': ''}
     if campaign.channel == 'whatsapp':
-        requested_model = os.getenv('AI_MARKETING_GEMINI_IMAGE_MODEL', 'nano-banana2').strip() or 'nano-banana2'
-        model_alias = {
-            'nano-banana2': 'gemini-3.1-flash-image-preview',
-            'nano banana 2': 'gemini-3.1-flash-image-preview',
-            'nano-banana': 'gemini-2.5-flash-image',
-            'nano-banana-pro': 'gemini-3-pro-image-preview',
-        }
-        requested_model = model_alias.get(requested_model.lower(), requested_model)
-        fallback_model = get_model_for_task('image', provider='gemini') or 'gemini-2.5-flash-image'
-        candidate_models = []
-        for m in [
-            requested_model,
-            'gemini-3.1-flash-image-preview',
-            fallback_model,
-            'gemini-3-pro-image-preview',
-            'gemini-2.5-flash-image',
-            'gemini-2.0-flash-preview-image-generation',
-        ]:
-            m = str(m or '').strip()
-            if m and m not in candidate_models:
-                candidate_models.append(m)
+        requested_model = get_model_for_task('image', provider='openai') or 'gpt-image-1.5'
         try:
-            image_timeout = int(os.getenv('AI_MARKETING_IMAGE_TIMEOUT_SECONDS', '35') or 35)
-            max_image_models = int(os.getenv('AI_MARKETING_IMAGE_MAX_MODELS', '3') or 3)
-            gemini_client = AIClient.from_provider_name('gemini', timeout=image_timeout)
-            errors = []
-            image_result = None
-            used_model = ''
+            image_timeout = int(os.getenv('AI_MARKETING_IMAGE_TIMEOUT_SECONDS', '120') or 120)
+            image_client = AIClient.from_provider_name('openai', timeout=image_timeout)
             image_prompt = _normalize_square_image_prompt(campaign.image_prompt)
             campaign.image_prompt = image_prompt
-            for model_name in candidate_models[:max(1, max_image_models)]:
-                try:
-                    image_result = gemini_client.generate_image(prompt=image_prompt, model=model_name)
-                    if image_result.images_base64:
-                        used_model = model_name
-                        break
-                    errors.append(f'{model_name}: sin imagen en respuesta')
-                except Exception as exc:
-                    errors.append(f'{model_name}: {_error_to_text(exc)}')
+            image_result = image_client.generate_image(
+                prompt=image_prompt, model=requested_model, size='1024x1024',
+            )
 
             if image_result and image_result.images_base64:
                 img = base64.b64decode(image_result.images_base64[0])
@@ -6239,23 +6209,21 @@ def _generate_campaign_image(campaign):
                 campaign.creative_image.save(filename, ContentFile(img), save=False)
                 image_generation_response = {
                     'status': 'ok',
-                    'provider': 'gemini',
-                    'model': used_model,
-                    'message': _mysql_safe_text(
-                        'Imagen generada correctamente. Intentos: ' + ', '.join(candidate_models)
-                    ),
+                    'provider': 'openai',
+                    'model': requested_model,
+                    'message': 'Imagen generada correctamente con OpenAI.',
                 }
             else:
                 image_generation_response = {
                     'status': 'failed',
-                    'provider': 'gemini',
+                    'provider': 'openai',
                     'model': requested_model,
-                    'message': _mysql_safe_text('No se pudo generar imagen. Detalle: ' + ' | '.join(errors)),
+                    'message': 'OpenAI no devolvió una imagen en la respuesta.',
                 }
         except Exception as exc:
             image_generation_response = {
                 'status': 'failed',
-                'provider': 'gemini',
+                'provider': 'openai',
                 'model': requested_model,
                 'message': _error_to_text(exc),
             }

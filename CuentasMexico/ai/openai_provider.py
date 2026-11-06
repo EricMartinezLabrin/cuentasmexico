@@ -174,8 +174,10 @@ class OpenAIProvider(BaseAIProvider):
         payload: Dict[str, Any] = {
             "model": model,
             "prompt": prompt,
-            "response_format": "b64_json",
         }
+        # GPT Image returns base64 by default and rejects response_format.
+        if model.startswith("dall-e-"):
+            payload["response_format"] = "b64_json"
         if size:
             payload["size"] = size
         if extra:
